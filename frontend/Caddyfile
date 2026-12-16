@@ -15,17 +15,6 @@
 		}
 	}
 
-	# Trang HTML chia sẻ (folder share/ của repo): backend serve — file công khai, chèn
-	# script tự lưu dữ liệu nhập, CSP sandbox, trang danh sách thư mục (phải đăng nhập).
-	# Đưa file lên bằng tab "Chia sẻ HTML" trong admin hoặc `make share` dưới máy dev.
-	redir /share /share/ 308
-	handle /share/* {
-		reverse_proxy backend:4003 {
-			# Như /api: báo Phoenix request gốc là HTTPS để force_ssl không redirect.
-			header_up X-Forwarded-Proto https
-		}
-	}
-
 	# Ảnh nền theme anime nặng vài trăm KB, không có hash trong tên -> cho browser
 	# cache 7 ngày (đổi ảnh thì tối đa 7 ngày user mới thấy, hoặc đổi tên file).
 	@anime path /anime/*

@@ -18,7 +18,7 @@ export const config = {
     ...(backend ? [
       { source: '/api/:path*', destination: `${backend}/api/:path*` },
     ] : []),
-    // Never serve the SPA for API, shared HTML, or static-file requests.
-    { source: '/((?!api(?:/|$)|share(?:/|$)|.*\\.[^/]+$).*)', destination: '/index.html' },
+    // Never serve the SPA for API or static-file requests.
+    { source: '/((?!api(?:/|$)|.*\\.[^/]+$).*)', destination: '/index.html' },
   ],
 }

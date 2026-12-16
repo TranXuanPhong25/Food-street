@@ -37,12 +37,8 @@ defmodule FoodStreetWeb.Endpoint do
   plug Plug.RequestId
   plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint]
 
-  plug :gate_shared_pages
-
-  # multipart nâng lên ~25 MB để upload trang HTML chia sẻ (mỗi file tối đa 20 MB,
-  # xem FoodStreet.SharedPages); mặc định của Plug chỉ 8 MB.
   plug Plug.Parsers,
-    parsers: [:urlencoded, {:multipart, length: 25_000_000}, :json],
+    parsers: [:urlencoded, :multipart, :json],
     pass: ["*/*"],
     json_decoder: Phoenix.json_library()
 
@@ -53,20 +49,6 @@ defmodule FoodStreetWeb.Endpoint do
   plug CORSPlug, origin: &__MODULE__.cors_origins/0
 
   plug FoodStreetWeb.Router
-
-  defp gate_shared_pages(conn, _opts) do
-    if not Application.get_env(:food_street, :shared_pages_enabled, true) and
-         shared_page_path?(conn.path_info) do
-      conn |> Plug.Conn.send_resp(404, "") |> Plug.Conn.halt()
-    else
-      conn
-    end
-  end
-
-  defp shared_page_path?(["share" | _]), do: true
-  defp shared_page_path?(["api", "share_state" | _]), do: true
-  defp shared_page_path?(["api", "admin", "shared_pages" | _]), do: true
-  defp shared_page_path?(_), do: false
 
   @doc false
   def cors_origins do

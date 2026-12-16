@@ -247,25 +247,6 @@ export interface PanchatSettings {
   panchat_token_preview: string;
 }
 
-/** File / thư mục trong /share (`url` của file: công khai; của thư mục: phải đăng nhập). */
-export interface SharedPage {
-  name: string;
-  /** Đường dẫn tương đối trong share/, vd "bao-cao/q4.html" */
-  path: string;
-  type: "file" | "folder";
-  size: number;
-  updated_at: string;
-  url: string;
-  /** Chỉ có khi vừa upload: true nếu ghi đè file cùng tên. */
-  replaced?: boolean;
-}
-
-export interface SharedListing {
-  dir: string;
-  folders: SharedPage[];
-  files: SharedPage[];
-}
-
 export interface OrderSchedule {
   id: string | null;
   enabled: boolean;
@@ -340,10 +321,8 @@ async function request<T>(
   session?: { token: string | null; preserveSession: boolean },
 ): Promise<T> {
   const token = session ? session.token : tokenStore.get();
-  // FormData (upload file): để trình duyệt tự đặt Content-Type kèm boundary multipart.
-  const isForm = options.body instanceof FormData;
   const headers: Record<string, string> = {
-    ...(isForm ? {} : { "Content-Type": "application/json" }),
+    "Content-Type": "application/json",
     ...(options.headers as Record<string, string>),
   };
   if (token) headers["Authorization"] = `Bearer ${token}`;
@@ -374,7 +353,6 @@ export const api = {
       body: JSON.stringify({ username, password }),
     }),
 
-  // /me và /login đồng thời gắn cookie HttpOnly để xem được trang /share/*.
   me: () => request<{ user: User }>("/me"),
   logout: () => request<void>("/logout", { method: "POST" }),
 
@@ -608,39 +586,6 @@ export const api = {
       request<{ data: PanchatSettings }>("/admin/settings/panchat", {
         method: "PUT",
         body: JSON.stringify({ panchat_token }),
-      }),
-
-    // Trang HTML chia sẻ (/share)
-    // dir: thư mục tương đối trong share/ ("" = gốc)
-    sharedPages: (dir = "") =>
-      request<{ data: SharedListing }>(
-        `/admin/shared_pages?${new URLSearchParams({ dir })}`
-      ),
-    uploadSharedPages: (files: File[], dir: string, overwrite: boolean) => {
-      const form = new FormData();
-      files.forEach((f) => form.append("files[]", f));
-      form.append("dir", dir);
-      form.append("overwrite", String(overwrite));
-      return request<{
-        data: SharedPage[];
-        errors: { name: string; error: string }[];
-      }>("/admin/shared_pages", { method: "POST", body: form });
-    },
-    createSharedFolder: (dir: string, name: string) =>
-      request<{ data: SharedPage }>("/admin/shared_pages/folders", {
-        method: "POST",
-        body: JSON.stringify({ dir, name }),
-      }),
-    // Đổi tên file .html hoặc thư mục tại chỗ. Server chuẩn hoá tên; link cũ thành 404.
-    renameSharedPage: (path: string, name: string) =>
-      request<{ data: SharedPage }>("/admin/shared_pages/rename", {
-        method: "PUT",
-        body: JSON.stringify({ path, name }),
-      }),
-    // path: file hoặc thư mục (xoá cả bên trong)
-    deleteSharedEntry: (path: string) =>
-      request<void>(`/admin/shared_pages?${new URLSearchParams({ path })}`, {
-        method: "DELETE",
       }),
 
     // Lịch hẹn tự động mở đợt đặt món hằng ngày (dùng chung)

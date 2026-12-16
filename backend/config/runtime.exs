@@ -53,34 +53,7 @@ if cors_origins = System.get_env("CORS_ORIGINS") do
   config :food_street, :cors_origins, origins
 end
 
-# Folder trang HTML chia sẻ — trong Docker là volume mount từ share/ của repo trên host.
-if share_dir = System.get_env("SHARE_DIR") do
-  config :food_street, :share_dir, share_dir
-end
-
-shared_pages_default = if System.get_env("RENDER") == "true", do: "false", else: "true"
-
-shared_pages_enabled =
-  System.get_env("SHARED_PAGES_ENABLED", shared_pages_default) not in ~w(false 0)
-
-config :food_street, :shared_pages_enabled, shared_pages_enabled
-
-# Neon supplies AWS-standard credentials for the linked branch's private bucket.
 if config_env() != :test do
-  with true <- shared_pages_enabled,
-       endpoint when is_binary(endpoint) and endpoint != "" <-
-         System.get_env("AWS_ENDPOINT_URL_S3") do
-    config :food_street, :shared_page_object_storage,
-      endpoint: endpoint,
-      bucket: System.get_env("SHARE_S3_BUCKET", "uploads"),
-      signing: [
-        access_key_id: System.fetch_env!("AWS_ACCESS_KEY_ID"),
-        secret_access_key: System.fetch_env!("AWS_SECRET_ACCESS_KEY"),
-        region: System.fetch_env!("AWS_REGION"),
-        service: :s3
-      ]
-  end
-
   if System.get_env("RUN_ORDER_SCHEDULER") in ~w(false 0) do
     config :food_street, FoodStreet.OrderScheduler, enabled: false
   end

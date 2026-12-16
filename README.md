@@ -50,10 +50,10 @@ Hệ thống đặt đồ ăn sáng nội bộ với quản lý quỹ chung.
 
 ## Chạy dự án
 
-### Dùng Neon Postgres và Object Storage
+### Dùng Neon Postgres
 
-Từ thư mục gốc, chạy `neon deploy` để lấy `DATABASE_URL`,
-`DATABASE_URL_UNPOOLED` và các biến `AWS_*` vào `.env.local` (hoặc `.env` nếu đã
+Từ thư mục gốc, chạy `neon deploy` để lấy `DATABASE_URL` và
+`DATABASE_URL_UNPOOLED` vào `.env.local` (hoặc `.env` nếu đã
 có). Không commit hai file này. Cài dependencies bằng `npm ci`,
 `npm --prefix frontend ci` và `(cd backend && mix deps.get)`.
 
@@ -65,13 +65,9 @@ RUN_ORDER_SCHEDULER=false npm run start:backend # Phoenix, cổng 4003
 npm start                                   # frontend đã build, cổng 4173
 ```
 
-Phoenix dùng Ecto/Postgrex qua kết nối Neon pooled và TLS. Khi có
-`AWS_ENDPOINT_URL_S3`, tab **Chia sẻ HTML** lưu nội dung vào bucket private
-`uploads` (đổi tên qua `SHARE_S3_BUCKET` và `neon.ts` nếu cần). Đường dẫn, thư
-mục và trạng thái nhập liệu vẫn lưu trong Postgres. File cũ trong `share/` và
-dữ liệu từ DB cũ không tự chuyển sang Neon. `make share` chỉ dùng với chế độ
-lưu trên đĩa. Khi kiểm tra nhánh production, tắt scheduler như lệnh trên và
-không chạy seed mẫu.
+Phoenix dùng Ecto/Postgrex qua kết nối Neon pooled và TLS. Dữ liệu từ DB cũ
+không tự chuyển sang Neon. Khi kiểm tra nhánh production, tắt scheduler như
+lệnh trên và không chạy seed mẫu.
 
 `neon deploy` chỉ cấu hình dịch vụ Neon. Khi triển khai app lên VPS, đưa các
 biến Neon cùng `SECRET_KEY_BASE` và `GUARDIAN_SECRET_KEY` vào môi trường của

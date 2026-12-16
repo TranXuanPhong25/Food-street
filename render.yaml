@@ -20,8 +20,6 @@ services:
         value: "5"
       - key: RUN_ORDER_SCHEDULER
         value: "false"
-      - key: SHARED_PAGES_ENABLED
-        value: "false"
       - key: FRONTEND_URL
         value: https://footstreet-one.vercel.app
       - key: CORS_ORIGINS

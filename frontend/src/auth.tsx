@@ -59,7 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = async () => {
     const session = tokenStore.get();
     const revocation = syncBrowserPushAccount(null);
-    // Xoá cookie xem trang /share (HttpOnly nên chỉ backend xoá được); lỗi mạng thì bỏ qua.
+    // Báo backend đăng xuất; lỗi mạng thì bỏ qua.
     api.logout().catch(() => {});
     await revocation;
     if (tokenStore.get() === session) {
