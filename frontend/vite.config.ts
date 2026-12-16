@@ -7,7 +7,6 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': `http://127.0.0.1:${process.env.PORT || '4003'}`,
-      '/share/': `http://127.0.0.1:${process.env.PORT || '4003'}`,
     },
   },
 })

@@ -18,25 +18,11 @@ defmodule FoodStreetWeb.Router do
     pipe_through :api
 
     post "/login", AuthController, :login
-    # Xoá cookie xem trang /share (token chính nằm ở localStorage, frontend tự xoá).
     post "/logout", AuthController, :logout
     get "/health", HealthController, :index
 
     # Webhook Pancake Page (nhà bán trả lời) — bảo vệ bằng secret trong URL.
     post "/webhooks/pancake/:secret", PancakeWebhookController, :messaging
-  end
-
-  # Trang HTML chia sẻ (Caddy proxy /share/* sang đây). Trình duyệt mở link trực tiếp
-  # (Accept: text/html) nên không qua pipeline :api. File công khai; riêng trang danh sách
-  # thư mục cần cookie fs_share (đăng nhập).
-  scope "/", FoodStreetWeb do
-    get "/share/*path", ShareController, :show
-  end
-
-  # Lưu dữ liệu người xem nhập trên trang /share — gọi từ trang sandbox (origin null),
-  # body text/plain, xác thực bằng token nhúng trong trang.
-  scope "/api", FoodStreetWeb do
-    post "/share_state", ShareStateController, :save
   end
 
   # Yêu cầu đăng nhập (user hoặc admin)
@@ -126,15 +112,5 @@ defmodule FoodStreetWeb.Router do
     # Lịch hẹn tự động mở đợt đặt món hằng ngày (dùng chung)
     get "/order_schedule", OrderScheduleController, :show
     put "/order_schedule", OrderScheduleController, :update
-
-    # Trang HTML chia sẻ (serve công khai ở /share/<tên file> qua Caddy)
-    # ?dir=a/b — đường dẫn thư mục tương đối trong share/ (trống = gốc)
-    get "/shared_pages", SharedPageController, :index
-    post "/shared_pages", SharedPageController, :create
-    post "/shared_pages/folders", SharedPageController, :create_folder
-    # {"path": "a/b.html" hoặc "a/b", "name": "Tên mới"} — đổi tên file/thư mục
-    put "/shared_pages/rename", SharedPageController, :rename
-    # ?path=a/b/c.html — xoá file hoặc cả thư mục
-    delete "/shared_pages", SharedPageController, :delete
   end
 end

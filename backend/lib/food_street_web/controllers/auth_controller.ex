@@ -3,7 +3,6 @@ defmodule FoodStreetWeb.AuthController do
 
   alias FoodStreet.Accounts
   alias FoodStreet.Guardian
-  alias FoodStreetWeb.ShareAuth
 
   action_fallback FoodStreetWeb.FallbackController
 
@@ -22,10 +21,7 @@ defmodule FoodStreetWeb.AuthController do
     case Accounts.authenticate(identifier, password) do
       {:ok, user} ->
         token = Guardian.create_token(user)
-
-        conn
-        |> ShareAuth.put_cookie(user)
-        |> json(%{token: token, user: user})
+        json(conn, %{token: token, user: user})
 
       {:error, :inactive} ->
         conn
@@ -48,18 +44,13 @@ defmodule FoodStreetWeb.AuthController do
     |> json(%{error: "missing_params", message: "Cần username và password"})
   end
 
-  # Frontend gọi mỗi lần mở app -> làm mới luôn cookie xem trang /share.
   def me(conn, _params) do
     user = Guardian.Plug.current_resource(conn)
-
-    conn
-    |> ShareAuth.put_cookie(user)
-    |> json(%{user: user})
+    json(conn, %{user: user})
   end
 
+  # Token nằm ở localStorage, frontend tự xoá; server không giữ session.
   def logout(conn, _params) do
-    conn
-    |> ShareAuth.delete_cookie()
-    |> send_resp(:no_content, "")
+    send_resp(conn, :no_content, "")
   end
 end
