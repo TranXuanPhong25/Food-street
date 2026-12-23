@@ -71,17 +71,19 @@ export default function UserDashboard() {
       {/* Sidebar chiếm 1 cột nên container luôn dùng bản rộng */}
       <div className="container wide">
         <div className="dash-layout">
-          <aside className="side-nav">
-            {NAV_ITEMS.map(([key, icon, label]) => (
-              <button
-                key={key}
-                className={`side-nav-item ${tab === key ? "active" : ""}`}
-                onClick={() => setTab(key)}
-              >
-                <span className="side-nav-ic">{icon}</span>
-                {label}
-              </button>
-            ))}
+          <aside className="side-col">
+            <div className="side-nav">
+              {NAV_ITEMS.map(([key, icon, label]) => (
+                <button
+                  key={key}
+                  className={`side-nav-item ${tab === key ? "active" : ""}`}
+                  onClick={() => setTab(key)}
+                >
+                  <span className="side-nav-ic">{icon}</span>
+                  {label}
+                </button>
+              ))}
+            </div>
             <BrowserPushSettings />
           </aside>
           <main className="dash-content" key={tab}>

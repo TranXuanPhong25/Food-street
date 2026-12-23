@@ -1075,6 +1075,22 @@ tbody tr:hover td {
   padding: 10px;
   box-shadow: var(--shadow);
 }
+/* Cột trái nhiều block (menu + thông báo): cả cột sticky thay vì từng block */
+.side-col {
+  flex-shrink: 0;
+  position: sticky;
+  top: 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.side-col > .side-nav {
+  position: static;
+}
+.side-push > p {
+  margin: 0;
+  padding: 0 12px 6px;
+}
 .side-nav-item {
   display: flex;
   align-items: center;
@@ -1116,6 +1132,12 @@ tbody tr:hover td {
     width: 100%;
     overflow-x: auto;
     padding: 6px;
+  }
+  .side-col {
+    position: static;
+  }
+  .side-push {
+    flex-direction: column;
   }
   .side-nav-item {
     flex: 1;
