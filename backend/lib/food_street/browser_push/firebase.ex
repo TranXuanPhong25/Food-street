@@ -58,7 +58,8 @@ defmodule FoodStreet.BrowserPush.Firebase do
       token: registration_token,
       # Data-only so the service worker handles the notification click consistently.
       data: payload,
-      webpush: %{headers: %{"TTL" => "300"}}
+      # Máy đang ngủ hoặc Chrome đang tắt vẫn nhận được khi quay lại trong 1 giờ.
+      webpush: %{headers: %{"TTL" => "3600", "Urgency" => "high"}}
     }
 
     case post("https://fcm.googleapis.com/v1/projects/#{project}/messages:send",
