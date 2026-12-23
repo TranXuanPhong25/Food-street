@@ -5,7 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, tokenStore, type User } from "./api";
+import { api, ApiError, tokenStore, type User } from "./api";
 import { syncBrowserPushAccount } from "./browserPush";
 
 interface AuthState {
@@ -36,7 +36,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await syncBrowserPushAccount(res.user.id);
         if (tokenStore.get() === token) setUser(res.user);
       })
-      .catch(async () => {
+      .catch(async (error: unknown) => {
+        // Lỗi mạng/5xx tạm thời không phải hết phiên: giữ token và đăng ký thông báo.
+        if (!(error instanceof ApiError && error.status === 401)) return;
         if (tokenStore.get() !== token && tokenStore.get() !== null) return;
         await syncBrowserPushAccount(null);
         if (tokenStore.get() === token || tokenStore.get() === null) {
