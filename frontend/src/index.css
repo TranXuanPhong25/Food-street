@@ -1075,6 +1075,22 @@ tbody tr:hover td {
   padding: 10px;
   box-shadow: var(--shadow);
 }
+/* Cột trái nhiều block (menu + thông báo): cả cột sticky thay vì từng block */
+.side-col {
+  flex-shrink: 0;
+  position: sticky;
+  top: 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.side-col > .side-nav {
+  position: static;
+}
+.side-push > p {
+  margin: 0;
+  padding: 0 12px 6px;
+}
 .side-nav-item {
   display: flex;
   align-items: center;
@@ -1116,6 +1132,12 @@ tbody tr:hover td {
     width: 100%;
     overflow-x: auto;
     padding: 6px;
+  }
+  .side-col {
+    position: static;
+  }
+  .side-push {
+    flex-direction: column;
   }
   .side-nav-item {
     flex: 1;
@@ -1429,6 +1451,54 @@ tbody tr:hover td {
   background: var(--primary);
   color: #fff;
   border-color: var(--primary);
+}
+
+/* Chọn nhanh: top món hay ăn, thẻ ngang gọn; hẹp thì tự xuống dòng */
+.quick-picks {
+  margin-bottom: 16px;
+}
+.quick-picks h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+.quick-picks h3 .muted {
+  font-weight: 400;
+}
+.quick-picks-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 12px;
+}
+.quick-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 400px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.quick-pick.selected {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+.quick-pick .food-thumb {
+  flex-shrink: 0;
+}
+.quick-pick-info {
+  flex: 1;
+  min-width: 0;
+}
+.quick-pick-name {
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  /* 2 dòng để tên dài không bị cắt mất phần size ở cuối */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .menu-grid {

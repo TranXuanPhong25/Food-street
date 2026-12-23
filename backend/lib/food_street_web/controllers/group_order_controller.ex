@@ -26,7 +26,8 @@ defmodule FoodStreetWeb.GroupOrderController do
     json(conn, %{data: data})
   end
 
-  # Chi tiết 1 đợt: thông tin đợt + menu theo danh mục + đơn hiện tại của user
+  # Chi tiết 1 đợt: thông tin đợt + menu theo danh mục + đơn hiện tại
+  # của user + món user hay đặt (chọn nhanh)
   def show(conn, %{"id" => id}) do
     user = Guardian.Plug.current_resource(conn)
 
@@ -47,7 +48,8 @@ defmodule FoodStreetWeb.GroupOrderController do
               category: go.category
             },
             menu_items: Catalog.list_available_by_category(go.category_id),
-            my_order: Ordering.get_user_order_in_group(user.id, go.id)
+            my_order: Ordering.get_user_order_in_group(user.id, go.id),
+            top_items: Ordering.top_items_for_user(user.id, go.category_id)
           }
         })
     end

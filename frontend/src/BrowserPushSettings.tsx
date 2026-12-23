@@ -56,12 +56,12 @@ export function BrowserPushSettings() {
   };
 
   return (
-    <>
-      <button type="button" className="side-nav-item" aria-pressed={enabled} disabled={busy} onClick={toggle}>
+    <div className="side-nav side-push">
+      <button type="button" className="side-nav-item" title="Thông báo qua trình duyệt Chrome" aria-pressed={enabled} disabled={busy} onClick={toggle}>
         <span className="side-nav-ic" aria-hidden="true">🔔</span>
-        {busy ? "Đang cập nhật…" : enabled ? "Tắt thông báo Chrome" : "Bật thông báo Chrome"}
+        {busy ? "Đang cập nhật…" : enabled ? "Tắt thông báo" : "Bật thông báo"}
       </button>
       {error && <p className="small muted" role="status">{error}</p>}
-    </>
+    </div>
   );
 }

@@ -122,6 +122,8 @@ export interface GroupOrderDetail {
   group_order: GroupOrder;
   menu_items: MenuItem[];
   my_order: Order | null;
+  /** Tối đa 3 món user hay đặt trong 60 ngày gần đây, đã xếp hạng. */
+  top_items: Pick<OrderItem, "menu_item_id" | "menu_item_size_id">[];
 }
 
 export interface FundTransaction {

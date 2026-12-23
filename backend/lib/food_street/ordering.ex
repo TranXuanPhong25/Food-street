@@ -465,6 +465,33 @@ defmodule FoodStreet.Ordering do
     |> Repo.one()
   end
 
+  @doc """
+  Top 3 món user hay đặt trong 60 ngày gần đây, chỉ gồm món còn bán thuộc danh mục
+  `category_id` (cho mục "Chọn nhanh"). Mỗi size tính là 1 dòng riêng.
+
+  Xếp theo SỐ ĐƠN trước, số lượng sau — 1 lần đặt hộ nhiều suất không đẩy món lên đầu.
+  """
+  def top_items_for_user(user_id, category_id) do
+    today_vn = DateTime.utc_now() |> DateTime.add(7, :hour) |> DateTime.to_date()
+    since = Date.add(today_vn, -60)
+
+    # Đơn cũ đặt khi món chưa có size (hoặc size đã xoá) thì không đặt lại thẳng được.
+    sized_item_ids = from(s in MenuItemSize, select: s.menu_item_id)
+
+    Repo.all(
+      from oi in OrderItem,
+        join: o in assoc(oi, :order),
+        join: m in assoc(oi, :menu_item),
+        where: o.user_id == ^user_id and o.status != "cancelled" and o.order_date >= ^since,
+        where: m.available == true and m.category_id == ^category_id,
+        where: not is_nil(oi.menu_item_size_id) or m.id not in subquery(sized_item_ids),
+        group_by: [m.id, m.name, oi.menu_item_size_id],
+        order_by: [desc: count(o.id, :distinct), desc: sum(oi.quantity), asc: m.name],
+        limit: 3,
+        select: %{menu_item_id: m.id, menu_item_size_id: oi.menu_item_size_id}
+    )
+  end
+
   # Bản ghi đơn của user trong đợt BẤT KỂ trạng thái. Cần cho upsert vì
   # unique index (group_order_id, user_id) chỉ cho 1 dòng — kể cả đã huỷ — nên
   # đặt lại phải tái dùng chính dòng đó thay vì insert mới (sẽ vi phạm ràng buộc).

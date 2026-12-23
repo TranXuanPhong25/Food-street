@@ -101,7 +101,8 @@ defmodule FoodStreetWeb.BrowserPushControllerTest do
                  "destination" => ^destination,
                  "recipient_id" => ^recipient_id,
                  "title" => "Có đợt đặt món mới"
-               }
+               },
+               "webpush" => %{"headers" => %{"TTL" => "3600", "Urgency" => "high"}}
              }
            } = Jason.decode!(body)
 

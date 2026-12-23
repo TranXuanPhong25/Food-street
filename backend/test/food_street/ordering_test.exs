@@ -464,4 +464,81 @@ defmodule FoodStreet.OrderingTest do
       assert [%{item_name: "Xôi", size_name: nil, menu_item_size_id: nil}] = o.items
     end
   end
+
+  describe "top_items_for_user (chọn nhanh)" do
+    # Mỗi lần gọi = 1 đợt mới cách hôm nay `days_ago` ngày, user đặt `raw_items`.
+    defp order_ago(ctx, user, days_ago, raw_items) do
+      {:ok, go} =
+        Ordering.create_group_order(
+          %{
+            "title" => "Đợt",
+            "order_date" => Date.add(Date.utc_today(), -days_ago),
+            "category_id" => ctx.cat.id
+          },
+          ctx.admin
+        )
+
+      {:ok, o} = Ordering.place_order_in_group(user, go.id, %{"items" => raw_items})
+      o
+    end
+
+    defp dish(cat, name) do
+      {:ok, mi} =
+        Catalog.create_menu_item(%{
+          name: name,
+          price: "10000",
+          category_id: cat.id,
+          available: true
+        })
+
+      mi
+    end
+
+    defp top_ids(user, cat),
+      do: Enum.map(Ordering.top_items_for_user(user.id, cat.id), & &1.menu_item_id)
+
+    test "xếp theo số đơn rồi tới số lượng, tối đa 3 món" do
+      %{cat: cat, mi1: mi1, mi2: mi2} = ctx = setup_group()
+      [c, d] = [dish(cat, "Chè"), dish(cat, "Dưa")]
+      u = user("top1")
+
+      order_ago(ctx, u, 1, items([{mi1, 1}, {mi2, 1}]))
+      order_ago(ctx, u, 2, items([{mi1, 1}, {c, 10}]))
+      order_ago(ctx, u, 3, items([{d, 2}]))
+
+      # mi1: 2 đơn; các món còn lại 1 đơn, xếp theo số lượng 10 > 2 > 1
+      assert top_ids(u, cat) == [mi1.id, c.id, d.id]
+    end
+
+    test "bỏ qua đơn quá 60 ngày, đơn huỷ, đơn người khác, danh mục khác, món ngừng bán" do
+      %{cat: cat, mi1: mi1, mi2: mi2} = ctx = setup_group()
+      [old, off] = [dish(cat, "Cũ"), dish(cat, "Ngừng bán")]
+      {:ok, other_cat} = Catalog.create_category(%{name: "Ăn trưa"})
+      other_dish = dish(other_cat, "Cơm")
+      [u, other] = [user("top2"), user("top3")]
+
+      order_ago(ctx, u, 59, items([{mi1, 1}, {off, 5}]))
+      order_ago(ctx, u, 62, items([{old, 5}]))
+      {:ok, _} = ctx |> order_ago(u, 1, items([{mi2, 5}])) |> Ordering.cancel_order()
+      order_ago(ctx, other, 1, items([{mi2, 5}]))
+      order_ago(%{ctx | cat: other_cat}, u, 1, items([{other_dish, 5}]))
+      {:ok, _} = Catalog.update_menu_item(off, %{available: false})
+
+      assert top_ids(u, cat) == [mi1.id]
+    end
+
+    test "tách từng size; bỏ dòng cũ chưa có size nếu món nay đã có size" do
+      %{cat: cat, mi2: mi2} = ctx = setup_group()
+      u = user("top4")
+
+      order_ago(ctx, u, 5, items([{mi2, 9}]))
+      mi2 = with_sizes(mi2)
+      big = Enum.find(mi2.sizes, &(&1.name == "Lớn"))
+
+      order_ago(ctx, u, 1, [%{"menu_item_id" => mi2.id, "size_id" => big.id, "quantity" => 1}])
+
+      assert Ordering.top_items_for_user(u.id, cat.id) ==
+               [%{menu_item_id: mi2.id, menu_item_size_id: big.id}]
+    end
+  end
 end

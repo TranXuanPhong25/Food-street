@@ -71,17 +71,19 @@ export default function UserDashboard() {
       {/* Sidebar chiếm 1 cột nên container luôn dùng bản rộng */}
       <div className="container wide">
         <div className="dash-layout">
-          <aside className="side-nav">
-            {NAV_ITEMS.map(([key, icon, label]) => (
-              <button
-                key={key}
-                className={`side-nav-item ${tab === key ? "active" : ""}`}
-                onClick={() => setTab(key)}
-              >
-                <span className="side-nav-ic">{icon}</span>
-                {label}
-              </button>
-            ))}
+          <aside className="side-col">
+            <div className="side-nav">
+              {NAV_ITEMS.map(([key, icon, label]) => (
+                <button
+                  key={key}
+                  className={`side-nav-item ${tab === key ? "active" : ""}`}
+                  onClick={() => setTab(key)}
+                >
+                  <span className="side-nav-ic">{icon}</span>
+                  {label}
+                </button>
+              ))}
+            </div>
             <BrowserPushSettings />
           </aside>
           <main className="dash-content" key={tab}>
@@ -307,6 +309,12 @@ function OrderForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [cart, items]
   );
+  // `?? []`: FE có thể deploy trước BE nên response cũ chưa có top_items
+  const quickPicks = (detail?.top_items ?? []).flatMap((t) => {
+    const key = lineKey(t.menu_item_id, t.menu_item_size_id);
+    const { m, size } = resolveLine(key);
+    return m ? [{ key, m, size }] : [];
+  });
   const cartCount = Object.values(cart).reduce((a, b) => a + b, 0);
 
   if (!detail) return <Spinner />;
@@ -377,6 +385,50 @@ function OrderForm({
               placeholder="🔍 Tìm món…"
             />
           </div>
+
+          {quickPicks.length > 0 && (
+            <section className="quick-picks" aria-labelledby="quick-picks-title">
+              <h3 id="quick-picks-title">
+                ⚡ Chọn nhanh <span className="small muted">· bạn hay ăn trong 60 ngày qua</span>
+              </h3>
+              <div className="quick-picks-grid">
+                {quickPicks.map(({ key, m, size }) => {
+                  const qty = cart[key] || 0;
+                  const name = size ? `${m.name} · ${size.name}` : m.name;
+                  return (
+                    <div key={key} className={`quick-pick ${qty > 0 ? "selected" : ""}`}>
+                      <FoodThumb item={m} size={56} radius={8} />
+                      <div className="quick-pick-info">
+                        <div className="quick-pick-name" title={name}>
+                          {name}
+                        </div>
+                        <div className="row between wrap" style={{ gap: 4 }}>
+                          <span className="food-price">{formatVND(linePrice(key))}</span>
+                          <div className="qty">
+                            <button
+                              onClick={() => setQty(key, -1)}
+                              disabled={qty === 0 || closed}
+                              aria-label={`Bớt ${name}`}
+                            >
+                              −
+                            </button>
+                            <span>{qty}</span>
+                            <button
+                              onClick={() => setQty(key, 1)}
+                              disabled={closed}
+                              aria-label={`Thêm ${name}`}
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           <div className="filter-tabs">
             <button
