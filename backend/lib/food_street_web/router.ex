@@ -105,10 +105,6 @@ defmodule FoodStreetWeb.Router do
     get "/external_purchases", ExternalPurchaseController, :index
     post "/external_purchases", ExternalPurchaseController, :create
 
-    # Cấu hình hệ thống (Panchat token)
-    get "/settings/panchat", SettingsController, :show
-    put "/settings/panchat", SettingsController, :update
-
     # Lịch hẹn tự động mở đợt đặt món hằng ngày (dùng chung)
     get "/order_schedule", OrderScheduleController, :show
     put "/order_schedule", OrderScheduleController, :update

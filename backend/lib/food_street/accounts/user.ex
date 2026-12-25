@@ -14,14 +14,10 @@ defmodule FoodStreet.Accounts.User do
              :balance,
              :interest_debt,
              :active,
-             :panchat_user_id,
              :inserted_at
            ]}
 
   @roles ~w(user admin)
-
-  # UUID chuẩn (Panchat user_id), validate khi admin nhập tay để mention khỏi lệch.
-  @uuid_regex ~r/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
 
   schema "users" do
     field :name, :string
@@ -34,7 +30,6 @@ defmodule FoodStreet.Accounts.User do
     # Nợ lãi trên số dư âm (issue #12) — tách khỏi balance; nạp tiền trừ khoản này trước.
     field :interest_debt, :decimal, default: Decimal.new(0)
     field :active, :boolean, default: true
-    field :panchat_user_id, :string
 
     field :password, :string, virtual: true
 
@@ -51,27 +46,24 @@ defmodule FoodStreet.Accounts.User do
       :role,
       :active,
       :password,
-      :balance,
-      :panchat_user_id
+      :balance
     ])
     |> validate_required([:name, :username, :email, :password])
     |> validate_inclusion(:role, @roles)
     |> validate_username()
     |> validate_email()
     |> validate_password()
-    |> validate_panchat_user_id()
     |> put_password_hash()
   end
 
   @doc "Changeset for updating a user (admin)."
   def update_changeset(user, attrs) do
     user
-    |> cast(attrs, [:name, :username, :email, :role, :active, :password, :panchat_user_id])
+    |> cast(attrs, [:name, :username, :email, :role, :active, :password])
     |> validate_required([:name, :username, :email])
     |> validate_inclusion(:role, @roles)
     |> validate_username()
     |> validate_email()
-    |> validate_panchat_user_id()
     |> maybe_validate_password()
     |> maybe_put_password_hash()
   end
@@ -118,16 +110,6 @@ defmodule FoodStreet.Accounts.User do
     )
     |> validate_length(:username, min: 3, max: 30)
     |> unique_constraint(:username)
-  end
-
-  # Panchat user_id là tùy chọn: chuỗi rỗng -> nil; nếu có thì phải đúng dạng UUID.
-  defp validate_panchat_user_id(changeset) do
-    changeset
-    |> update_change(:panchat_user_id, fn
-      nil -> nil
-      value -> if String.trim(value) == "", do: nil, else: String.trim(value)
-    end)
-    |> validate_format(:panchat_user_id, @uuid_regex, message: "phải là UUID Panchat hợp lệ")
   end
 
   defp validate_email(changeset) do

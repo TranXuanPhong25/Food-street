@@ -1,19 +1,14 @@
 defmodule FoodStreet.PancakeInbound do
   @moduledoc """
   Xử lý webhook `messaging` từ Pancake Page: khi **nhà bán trả lời**, dùng Gemini
-  phân loại ý định tin rồi hành động phù hợp vào **Panchat nội bộ**:
+  phân loại ý định tin rồi gửi thông báo Chrome cho đúng người:
 
-  - `OUT_OF_STOCK` (hết món) → ping những người đã đặt đúng món đó vào đổi món.
-  - `READY_FOR_PICKUP` (báo xuống lấy hàng) → ping nhóm đã bốc đi lấy đồ (runners).
-  - `PAYMENT` (báo thanh toán) → relay nội dung + nhắc admin chuyển khoản (không ping ai).
-  - `OTHER` / không có đợt hiệu lực / Gemini lỗi → relay nguyên văn như cũ. Riêng
-    Gemini lỗi/timeout thì relay kèm 1 dòng báo phân loại lỗi.
+  - `OUT_OF_STOCK` (hết món) → những người đã đặt đúng món đó.
+  - `READY_FOR_PICKUP` (báo xuống lấy hàng) → nhóm đã bốc đi lấy đồ (runners).
+  - `PAYMENT` (báo thanh toán) → admin.
+  - `OTHER` / không có đợt hiệu lực / Gemini lỗi → báo chung có phản hồi từ nhà bán.
 
-  Vì webhook không gắn admin cụ thể, tin gửi bằng **token bot** (`Panchat.bot_token/0`,
-  env `PANCHAT_BOT_TOKEN`). Chưa cấu hình `GEMINI_API_KEY` thì bỏ qua phân loại, relay
-  thẳng như trước (không coi là lỗi).
-
-  Chrome được gửi trước và có mốc chống trùng riêng với Panchat.
+  Chưa cấu hình `GEMINI_API_KEY` thì bỏ qua phân loại, báo chung (không coi là lỗi).
   `PancakeWebhookController` đưa tin vào bộ debounce trước khi xử lý batch.
   """
 
@@ -22,7 +17,6 @@ defmodule FoodStreet.PancakeInbound do
   alias FoodStreet.{
     BrowserPush,
     Catalog,
-    Panchat,
     Repo,
     Ordering,
     Gemini,
@@ -32,9 +26,9 @@ defmodule FoodStreet.PancakeInbound do
   alias FoodStreet.PancakeWebhookEvent
 
   @doc """
-  Xử lý 1 payload webhook. Trả `{:ok, :relayed}` khi đã relay, `{:skip, reason}` khi bỏ
-  qua hợp lệ (không phải tin nhà bán, không map được danh mục, tin trùng...),
-  `{:error, reason}` khi lỗi thật (không có token admin, gửi Panchat lỗi).
+  Xử lý 1 payload webhook. Trả `{:ok, :notified}` khi đã báo, `{:skip, reason}` khi bỏ
+  qua hợp lệ (không phải tin nhà bán, không map được danh mục, tin trùng, chưa bật
+  thông báo Chrome...).
   """
   def handle_messaging(payload) when is_map(payload) do
     with {:ok, ctx} <- prepare_message(payload) do
@@ -73,17 +67,14 @@ defmodule FoodStreet.PancakeInbound do
         with %Catalog.Category{} = category <-
                Catalog.get_category_by_conversation_id(first.conversation_id) ||
                  {:skip, :no_category} do
-          token = Panchat.bot_token()
-
-          if token || BrowserPush.enabled?() do
-            {push_event, subject, send_panchat} =
-              plan_delivery(category, stack_messages(messages))
-
+          if BrowserPush.enabled?() do
+            {event, subject} = plan_push(category, stack_messages(messages))
             keys = Enum.map(messages, &("seller_message:" <> &1.message_id))
-            BrowserPush.notify_once(keys, push_event, subject)
-            relay_to_panchat(messages, token, send_panchat)
+            BrowserPush.notify_once(keys, event, subject)
+            Enum.each(messages, &mark_processed(&1.message_id))
+            {:ok, :notified}
           else
-            no_bot_token()
+            {:skip, :push_disabled}
           end
         end
     end
@@ -136,7 +127,7 @@ defmodule FoodStreet.PancakeInbound do
     end
   end
 
-  # Chỉ relay tin INBOX, có nội dung, và TỪ NHÀ BÁN (from.id != page_id) — bỏ tin
+  # Chỉ báo tin INBOX, có nội dung, và TỪ NHÀ BÁN (from.id != page_id) — bỏ tin
   # outbound của chính ta để tránh loop.
   defp ensure_seller_reply(%{conversation_type: "INBOX"} = ctx) do
     cond do
@@ -148,7 +139,7 @@ defmodule FoodStreet.PancakeInbound do
 
   defp ensure_seller_reply(_), do: {:skip, :not_inbox}
 
-  # Đã relay tin này chưa (theo message_id)?
+  # Đã báo tin này chưa (theo message_id)?
   defp ensure_not_processed(message_id) do
     case Repo.get_by(PancakeWebhookEvent, message_id: message_id) do
       nil -> :ok
@@ -156,7 +147,7 @@ defmodule FoodStreet.PancakeInbound do
     end
   end
 
-  # Đánh dấu đã relay; đụng unique (redelivery đua nhau) thì bỏ qua im lặng.
+  # Đánh dấu đã báo; đụng unique (redelivery đua nhau) thì bỏ qua im lặng.
   defp mark_processed(message_id) do
     %PancakeWebhookEvent{}
     |> PancakeWebhookEvent.changeset(%{message_id: message_id})
@@ -165,45 +156,37 @@ defmodule FoodStreet.PancakeInbound do
 
   # Phân loại tin nhà bán rồi hành động theo ý định. Đợt còn hiệu lực gần nhất (mở
   # hoặc đã chốt — nhà bán thường báo sau khi đã chốt/gửi đơn) cần cho
-  # OUT_OF_STOCK/READY_FOR_PICKUP; không có đợt thì mọi thứ về relay nguyên văn.
-  defp plan_delivery(category, ctx) do
+  # OUT_OF_STOCK/READY_FOR_PICKUP; không có đợt thì báo chung.
+  defp plan_push(category, ctx) do
     go = Ordering.get_active_group_order_for_category(category.id)
 
     case classify_intent(category, ctx, go) |> IO.inspect(label: "Gemini Classification") do
       {:ok, %{intent: "OUT_OF_STOCK", items: items}} when not is_nil(go) ->
         case Ordering.users_ordering_items(go, items) do
-          [] ->
-            plain_relay(category, ctx, go)
-
-          users ->
-            {:out_of_stock, {go.id, users}, &Panchat.send_stock_alert(users, items, &1)}
+          [] -> seller_reply(go)
+          users -> {:out_of_stock, {go.id, users}}
         end
 
       {:ok, %{intent: "READY_FOR_PICKUP"}} when not is_nil(go) ->
         case Ordering.list_runners(go) do
-          [] ->
-            plain_relay(category, ctx, go)
-
-          runners ->
-            {:pickup_ready, {go.id, runners}, &Panchat.send_pickup_alert(go, runners, &1)}
+          [] -> seller_reply(go)
+          runners -> {:pickup_ready, {go.id, runners}}
         end
 
       {:ok, %{intent: "PAYMENT"}} ->
-        {:seller_payment, go && go.id,
-         &Panchat.send_channel_message(&1, payment_text(category, ctx), mention_all: false)}
+        {:seller_payment, go && go.id}
 
       {:error, reason} ->
         Logger.warning("[PancakeInbound] Gemini phân loại lỗi: #{inspect(reason)}")
-        plain_relay(category, ctx, go, gemini_failed: true)
+        seller_reply(go)
 
-      # OTHER, hoặc intent cần đợt mà không có đợt mở → relay nguyên văn.
+      # OTHER, hoặc intent cần đợt mà không có đợt mở → báo chung.
       _ ->
-        plain_relay(category, ctx, go)
+        seller_reply(go)
     end
   end
 
-  # Gọi Gemini nếu đã cấu hình key; chưa cấu hình thì coi như OTHER (relay cũ,
-  # KHÔNG phải lỗi nên không gắn note).
+  # Gọi Gemini nếu đã cấu hình key; chưa cấu hình thì coi như OTHER.
   defp classify_intent(category, ctx, go) do
     if Gemini.enabled?() do
       Gemini.classify(ctx.text, %{
@@ -216,55 +199,5 @@ defmodule FoodStreet.PancakeInbound do
     end
   end
 
-  # Relay nguyên văn (không tag @all). `gemini_failed: true` nối thêm 1 dòng báo lỗi.
-  defp plain_relay(category, ctx, go, opts \\ []) do
-    text = relay_text(category, ctx)
-
-    text =
-      if Keyword.get(opts, :gemini_failed, false) do
-        text <> "\n⚙️ Gemini phân loại lỗi — gửi nguyên văn."
-      else
-        text
-      end
-
-    {:seller_reply, go && go.id, &Panchat.send_channel_message(&1, text, mention_all: false)}
-  end
-
-  defp relay_to_panchat(_messages, nil, _send_panchat), do: no_bot_token()
-
-  defp relay_to_panchat(messages, token, send_panchat) do
-    case send_panchat.(token) do
-      {:ok, _} ->
-        Enum.each(messages, &mark_processed(&1.message_id))
-        {:ok, :relayed}
-
-      {:error, reason} = error ->
-        Logger.warning("[PancakeInbound] gửi Panchat lỗi: #{inspect(reason)}")
-        error
-    end
-  end
-
-  defp no_bot_token do
-    Logger.warning("[PancakeInbound] chưa cấu hình PANCHAT_BOT_TOKEN — bỏ gửi Panchat")
-    {:error, :no_bot_token}
-  end
-
-  @doc "Nội dung tin relay nguyên văn vào Panchat (thuần, không gọi mạng — tách để test)."
-  def relay_text(%Catalog.Category{} = category, ctx) do
-    """
-    🛒 Nhà bán hàng "#{category.name}" phản hồi:
-    "#{String.trim(ctx.text)}"
-    """
-    |> String.trim_trailing()
-  end
-
-  @doc "Nội dung tin báo nhà bán yêu cầu thanh toán (thuần, không gọi mạng)."
-  def payment_text(%Catalog.Category{} = category, ctx) do
-    """
-    💳 Nhà bán hàng "#{category.name}" báo thanh toán:
-    "#{String.trim(ctx.text)}"
-    🔔 Admin kiểm tra & chuyển khoản cho nhà bán nhé.
-    """
-    |> String.trim_trailing()
-  end
+  defp seller_reply(go), do: {:seller_reply, go && go.id}
 end

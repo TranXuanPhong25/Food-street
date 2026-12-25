@@ -443,3 +443,52 @@ export function Money({ value, sign }: { value: string; sign?: boolean }) {
     </span>
   );
 }
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Trang HTTP hoặc trình duyệt chặn clipboard: thử cách copy cũ.
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    area.remove();
+    return copied;
+  }
+}
+
+/** Nút copy `text`, tự báo kết quả ngay trên nhãn trong 2 giây. */
+export function CopyButton({
+  text,
+  label = "📋 Copy",
+  className = "secondary",
+  disabled,
+  title,
+}: {
+  text: string;
+  label?: string;
+  className?: string;
+  disabled?: boolean;
+  title?: string;
+}) {
+  const [result, setResult] = useState<"ok" | "error" | null>(null);
+
+  useEffect(() => {
+    if (!result) return;
+    const timer = setTimeout(() => setResult(null), 2000);
+    return () => clearTimeout(timer);
+  }, [result]);
+
+  const copy = async () => setResult((await copyText(text)) ? "ok" : "error");
+
+  return (
+    <button type="button" className={className} onClick={copy} disabled={disabled} title={title}>
+      {result === "ok" ? "✓ Đã copy" : result === "error" ? "Không copy được" : label}
+    </button>
+  );
+}

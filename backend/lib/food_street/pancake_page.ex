@@ -1,7 +1,6 @@
 defmodule FoodStreet.PancakePage do
   @moduledoc """
-  Gửi tin cho **nhà bán** qua Pancake Page API (pages.fm) — KHÁC với
-  `FoodStreet.Panchat` (chat nội bộ pancakework.vn).
+  Gửi tin cho **nhà bán** qua Pancake Page API (pages.fm).
 
   Mỗi danh mục (`Catalog.Category`) cấu hình sẵn `pancake_page_id`,
   `pancake_conversation_id` và `pancake_page_access_token` của page nhà bán. Khi admin
@@ -53,8 +52,6 @@ defmodule FoodStreet.PancakePage do
         json: %{"action" => "reply_inbox", "message" => message},
         receive_timeout: 10_000
       ] ++ Application.get_env(:food_street, :pancake_req_options, [])
-
-    IO.inspect(opts, label: "Pancake Page gửi tin với opts")
 
     case Req.post(url, opts) do
       {:ok, %{status: status, body: %{"success" => true} = body}} when status in 200..299 ->

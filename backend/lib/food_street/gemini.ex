@@ -3,9 +3,8 @@ defmodule FoodStreet.Gemini do
   Phân loại ý định tin phản hồi của **nhà bán** bằng Google Gemini
   (`generateContent`, structured JSON output).
 
-  Dùng cho `FoodStreet.PancakeInbound`: thay vì relay nguyên văn mọi tin nhà bán,
-  ta hỏi Gemini xem tin đó là **hết món** / **báo xuống lấy hàng** / **báo thanh
-  toán** / **khác**, rồi hành động phù hợp (ping người đổi món, ping người đi lấy
+  Dùng cho `FoodStreet.PancakeInbound`: hỏi Gemini xem tin đó là **hết món** / **báo xuống lấy hàng** / **báo thanh
+  toán** / **khác**, rồi hành động phù hợp (báo người đổi món, báo người đi lấy
   hàng, hoặc nhắc admin chuyển khoản).
 
       POST https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent
@@ -14,7 +13,7 @@ defmodule FoodStreet.Gemini do
 
   Key lấy từ env `GEMINI_API_KEY` (xem `config/runtime.exs`), KHÔNG hardcode. Chưa
   cấu hình key → `enabled?/0` trả `false` và `classify/2` trả `{:error, :no_api_key}`
-  (không gọi mạng) để caller fallback relay như cũ.
+  (không gọi mạng) để caller báo chung.
 
   Mọi lỗi (thiếu key, timeout, HTTP lỗi, response lạ) đều trả `{:error, reason}`
   mềm — caller tự fallback, không raise.
@@ -25,7 +24,7 @@ defmodule FoodStreet.Gemini do
   @base_url "https://generativelanguage.googleapis.com"
   @default_model "gemini-2.5-flash-lite"
 
-  # Các ý định model được phép trả — PHẢI khớp hệt các nhánh `dispatch` ở PancakeInbound.
+  # Các ý định model được phép trả — PHẢI khớp hệt các nhánh `plan_push` ở PancakeInbound.
   @intents ["OUT_OF_STOCK", "READY_FOR_PICKUP", "PAYMENT", "OTHER"]
 
   @system_instruction """
@@ -179,7 +178,7 @@ defmodule FoodStreet.Gemini do
 
   defp normalize_items(_), do: []
 
-  @doc "Đã cấu hình key Gemini chưa (dùng để caller quyết định gọi hay relay thẳng)."
+  @doc "Đã cấu hình key Gemini chưa (dùng để caller quyết định có phân loại hay không)."
   def enabled?, do: match?({:ok, _}, api_key())
 
   defp api_key do

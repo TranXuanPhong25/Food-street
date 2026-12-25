@@ -10,7 +10,7 @@
    mục `backend/` và health check `/api/health`. Start command chạy migration
    qua URL direct rồi mở Phoenix với URL pooled. Điền `DATABASE_URL`,
    `DATABASE_URL_UNPOOLED` do `neon deploy` sinh. Nếu dùng
-   webhook Pancake hoặc bot Panchat, chuyển các biến bí mật tương ứng từ môi
+   webhook Pancake, chuyển các biến bí mật tương ứng từ môi
    trường cũ sang Render. Không chạy seed mẫu trên cơ sở dữ liệu đã restore.
 3. Trên Vercel, chọn Root Directory **`frontend`** và Framework Preset **Vite**.
    Đặt `RENDER_BACKEND_URL=https://<tên-service>.onrender.com` và redeploy sau

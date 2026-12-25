@@ -4,7 +4,6 @@ defmodule FoodStreetWeb.Admin.GroupOrderController do
   alias FoodStreet.Ordering
   alias FoodStreet.BrowserPush
   alias FoodStreet.Guardian
-  alias FoodStreet.Panchat
   alias FoodStreet.PancakePage
 
   require Logger
@@ -26,7 +25,7 @@ defmodule FoodStreetWeb.Admin.GroupOrderController do
   def show(conn, %{"id" => id}) do
     case Ordering.get_group_order(id) do
       nil -> {:error, :not_found}
-      go -> json(conn, %{data: shape(go)})
+      go -> json(conn, %{data: go |> shape() |> Map.put(:runners, runners(go))})
     end
   end
 
@@ -34,33 +33,15 @@ defmodule FoodStreetWeb.Admin.GroupOrderController do
     admin = Guardian.Plug.current_resource(conn)
 
     with {:ok, go} <- Ordering.create_group_order(params, admin) do
-      panchat = send_invite(go, admin.name)
-
       conn
       |> put_status(:created)
-      |> json(%{data: shape(go), panchat: panchat})
+      |> json(%{data: shape(go)})
     end
   end
 
-  # Gửi lời mời vào Panchat (best-effort): lỗi mạng không rollback đợt đã tạo,
-  # chỉ báo lại trạng thái để admin biết. Tin gửi bằng token bot, ký tên admin ở cuối.
-  defp send_invite(go, admin_name) do
-    case Panchat.send_breakfast_invite(go, admin_name) do
-      {:ok, _message} ->
-        %{sent: true}
-
-      {:error, reason} ->
-        Logger.warning("Không gửi được lời mời Panchat cho đợt #{go.id}: #{inspect(reason)}")
-        %{sent: false, error: format_error(reason)}
-    end
-  end
-
-  defp format_error(:panchat_token_missing), do: "Chưa cấu hình token bot Panchat."
   defp format_error(:pancake_not_configured), do: "Danh mục chưa cấu hình Pancake."
-  defp format_error({:panchat, msg}) when is_binary(msg), do: msg
   defp format_error({:pancake, msg}) when is_binary(msg), do: msg
   defp format_error({:pancake, reason}), do: "Lỗi Pancake: #{inspect(reason)}"
-  defp format_error(other), do: inspect(other)
 
   def update(conn, %{"id" => id} = params) do
     case Ordering.get_group_order(id) do
@@ -91,31 +72,15 @@ defmodule FoodStreetWeb.Admin.GroupOrderController do
   end
 
   def delete(conn, %{"id" => id}) do
-    admin = Guardian.Plug.current_resource(conn)
-
     case Ordering.get_group_order(id) do
       nil ->
         {:error, :not_found}
 
       go ->
         with {:ok, _} <- Ordering.delete_group_order(go) do
-          notify_deleted(go, admin)
+          BrowserPush.notify(:group_deleted)
           send_resp(conn, :no_content, "")
         end
-    end
-  end
-
-  # Báo Panchat khi xoá đợt (best-effort, ký tên admin thực hiện).
-  defp notify_deleted(go, admin) do
-    BrowserPush.notify(:group_deleted)
-
-    case Panchat.send_group_deleted(go, admin.name) do
-      {:ok, _} ->
-        :ok
-
-      {:error, reason} ->
-        Logger.warning("Không gửi được tin xoá đợt #{go.id}: #{inspect(reason)}")
-        :ok
     end
   end
 
@@ -128,22 +93,20 @@ defmodule FoodStreetWeb.Admin.GroupOrderController do
 
       go ->
         with {:ok, result} <- Ordering.close_group_order(go, admin) do
-          panchat = notify_closed(result.group, result.confirmed, admin)
+          BrowserPush.notify(:group_closed, result.group.id)
 
           # Chốt xong tự bốc ngẫu nhiên người đi lấy đồ theo số đã chọn khi tạo đợt,
           # rồi LƯU lại (runner_user_ids) để tái dùng khi nhà bán báo "xuống lấy hàng".
           runners = Ordering.pick_runners(result.group, result.group.runner_count)
           {:ok, group} = Ordering.set_runners(result.group, runners)
-          runners_panchat = notify_runners(group, runners, admin)
+          if runners != [], do: BrowserPush.notify(:runners_picked, {group.id, runners})
 
           json(conn, %{
             data: %{
               confirmed: result.confirmed,
               group_order: shape(result.group),
               runners: Enum.map(runners, &%{id: &1.id, name: &1.name})
-            },
-            panchat: panchat,
-            runners_panchat: runners_panchat
+            }
           })
         end
     end
@@ -151,20 +114,19 @@ defmodule FoodStreetWeb.Admin.GroupOrderController do
 
   @doc """
   Mở lại đợt đã chốt (chốt nhầm): hoàn quỹ, đơn về pending, đợt về open.
-  Báo tin hoàn quỹ vào Panchat (best-effort như lúc chốt).
   """
   def reopen(conn, %{"id" => id}), do: undo_close(conn, id, :reopen)
 
-  @doc "Huỷ hẳn đợt đã chốt: hoàn quỹ, đơn + đợt về cancelled. Cũng báo tin Panchat."
+  @doc "Huỷ hẳn đợt đã chốt: hoàn quỹ, đơn + đợt về cancelled."
   def cancel(conn, %{"id" => id}), do: undo_close(conn, id, :cancel)
 
   defp undo_close(conn, id, mode) do
     admin = Guardian.Plug.current_resource(conn)
 
-    fun =
+    {fun, event} =
       case mode do
-        :reopen -> &Ordering.reopen_group_order/2
-        :cancel -> &Ordering.cancel_group_order/2
+        :reopen -> {&Ordering.reopen_group_order/2, :group_reopened}
+        :cancel -> {&Ordering.cancel_group_order/2, :group_cancelled}
       end
 
     case Ordering.get_group_order(id) do
@@ -173,29 +135,10 @@ defmodule FoodStreetWeb.Admin.GroupOrderController do
 
       go ->
         with {:ok, result} <- fun.(go, admin) do
-          panchat =
-            notify_refunded(result.group, result.refunded, result.refunded_total, mode, admin)
+          BrowserPush.notify(event, result.group.id)
 
-          json(conn, %{
-            data: %{refunded: result.refunded, group_order: shape(result.group)},
-            panchat: panchat
-          })
+          json(conn, %{data: %{refunded: result.refunded, group_order: shape(result.group)}})
         end
-    end
-  end
-
-  # Báo Panchat khi hoàn quỹ (mở lại / huỷ đợt) — best-effort, ký tên admin thực hiện.
-  defp notify_refunded(group, count, total, mode, admin) do
-    event = if mode == :reopen, do: :group_reopened, else: :group_cancelled
-    BrowserPush.notify(event, group.id)
-
-    case Panchat.send_group_refunded(group, count, total, mode, admin.name) do
-      {:ok, _} ->
-        %{sent: true}
-
-      {:error, reason} ->
-        Logger.warning("Không gửi được tin hoàn quỹ đợt #{group.id}: #{inspect(reason)}")
-        %{sent: false, error: format_error(reason)}
     end
   end
 
@@ -249,41 +192,8 @@ defmodule FoodStreetWeb.Admin.GroupOrderController do
     end
   end
 
-  # Gửi tin tổng kết vào Panchat khi chốt đợt (best-effort, ký tên admin bấm chốt).
-  defp notify_closed(group, count, admin) do
-    BrowserPush.notify(:group_closed, group.id)
-
-    total =
-      Enum.reduce(group.orders || [], Decimal.new(0), fn o, acc ->
-        if o.status == "cancelled", do: acc, else: Decimal.add(acc, o.total_amount)
-      end)
-
-    case Panchat.send_group_closed_summary(group, count, total, admin.name) do
-      {:ok, _} ->
-        %{sent: true}
-
-      {:error, reason} ->
-        Logger.warning("Không gửi được tin chốt đợt #{group.id}: #{inspect(reason)}")
-        %{sent: false, error: format_error(reason)}
-    end
-  end
-
-  # Gửi tin báo người đi lấy đồ vào Panchat (best-effort, ký tên admin thực hiện).
-  # Không ai được bốc (runner_count = 0 hoặc chưa ai đặt) thì bỏ qua, không gửi tin.
-  defp notify_runners(_go, [], _admin), do: %{skipped: true}
-
-  defp notify_runners(go, runners, admin) do
-    BrowserPush.notify(:runners_picked, {go.id, runners})
-
-    case Panchat.send_runners_picked(go, runners, admin.name) do
-      {:ok, _} ->
-        %{sent: true}
-
-      {:error, reason} ->
-        Logger.warning("Không gửi được tin bốc người lấy đồ đợt #{go.id}: #{inspect(reason)}")
-        %{sent: false, error: format_error(reason)}
-    end
-  end
+  # Người đã được bốc đi lấy đồ — FE dùng để dựng nội dung copy sau khi chốt.
+  defp runners(go), do: go |> Ordering.list_runners() |> Enum.map(&%{id: &1.id, name: &1.name})
 
   # Gắn thông tin user vào từng đơn để admin xem ai đặt gì.
   defp shape(go) do

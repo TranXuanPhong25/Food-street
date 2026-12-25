@@ -35,8 +35,8 @@ defmodule FoodStreet.BrowserPush do
 
   def notify(event, subject \\ nil), do: dispatch(event, subject, [])
 
-  # Webhook and job retries keep their own Panchat status. Claim Chrome dispatch
-  # separately so a Panchat retry never sends the same browser notification again.
+  # Claim each key once so a redelivered webhook or repeated job tick never sends
+  # the same browser notification again.
   def notify_once([_ | _] = keys, event, subject \\ nil), do: dispatch(event, subject, keys)
 
   defp dispatch(event, subject, keys) do
@@ -49,7 +49,7 @@ defmodule FoodStreet.BrowserPush do
             deliver(credential, audience, payload)
           end)
 
-        # Give FCM a head start without holding up Panchat if Firebase is slow.
+        # Wait briefly for FCM; a slow send finishes in the background.
         case Task.yield(task, @priority_wait_ms) || Task.ignore(task) do
           {:exit, _} -> Logger.warning("FCM dispatch task exited")
           _ -> :ok

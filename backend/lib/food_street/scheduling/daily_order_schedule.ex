@@ -3,7 +3,7 @@ defmodule FoodStreet.Scheduling.DailyOrderSchedule do
   Lịch hẹn tự động mở đợt đặt món hằng ngày (singleton — 1 lịch dùng chung).
 
   `weekdays` theo ISO `Date.day_of_week/1`: 1 = Thứ 2 … 7 = Chủ nhật.
-  `owner` là admin đứng tên: đợt auto do owner tạo và gửi Panchat bằng token owner.
+  `owner` là admin đứng tên: đợt auto do owner tạo.
   """
   use Ecto.Schema
   import Ecto.Changeset

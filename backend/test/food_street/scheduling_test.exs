@@ -1,5 +1,4 @@
 defmodule FoodStreet.SchedulingTest do
-  # async: false — test "chưa cấu hình bot token" tạm xoá Application env `:panchat_bot_token`.
   use FoodStreet.DataCase, async: false
 
   alias FoodStreet.{Scheduling, Accounts, Catalog}
@@ -8,15 +7,6 @@ defmodule FoodStreet.SchedulingTest do
   # 02:00 UTC = 09:00 giờ Việt Nam (UTC+7).
   @now ~U[2026-07-08 02:00:00Z]
   @vn_weekday Date.day_of_week(Date.add(~D[2026-07-08], 0))
-
-  setup do
-    # Không gọi mạng: Panchat trả success qua Req.Test stub.
-    Req.Test.stub(FoodStreet.Panchat, fn conn ->
-      Req.Test.json(conn, %{"success" => true, "message" => %{"id" => "m1"}})
-    end)
-
-    :ok
-  end
 
   defp admin(username) do
     {:ok, u} =
@@ -95,7 +85,7 @@ defmodule FoodStreet.SchedulingTest do
   end
 
   describe "run_tick/1" do
-    test "tạo đúng 1 đợt (gửi mời bằng token bot) và idempotent trong ngày" do
+    test "tạo đúng 1 đợt và idempotent trong ngày" do
       o = admin("owner")
       c = category()
       save!(base_attrs(o, c))
@@ -122,19 +112,6 @@ defmodule FoodStreet.SchedulingTest do
 
       assert {:ok, :created, go} = Scheduling.run_tick(@now)
       assert go.runner_count == 2
-    end
-
-    test "bỏ qua khi chưa cấu hình bot token" do
-      o = admin("owner")
-      c = category()
-      save!(base_attrs(o, c))
-
-      prev = Application.get_env(:food_street, :panchat_bot_token)
-      Application.delete_env(:food_street, :panchat_bot_token)
-      on_exit(fn -> Application.put_env(:food_street, :panchat_bot_token, prev) end)
-
-      assert {:ok, :skipped, :bot_token_missing} = Scheduling.run_tick(@now)
-      assert list_group_orders() == []
     end
 
     test "bỏ qua khi chưa tới giờ" do

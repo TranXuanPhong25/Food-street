@@ -3,15 +3,15 @@ defmodule FoodStreet.Scheduling do
   Lịch hẹn tự động mở đợt đặt món hằng ngày (1 lịch dùng chung toàn hệ thống).
 
   `run_tick/1` được `FoodStreet.OrderScheduler` gọi định kỳ: nếu tới ngày/giờ đã
-  hẹn và hôm nay chưa chạy, tạo 1 đợt đặt nhóm đứng tên `owner` rồi gửi lời mời
-  Panchat bằng token của owner. Giờ tính theo giờ Việt Nam (UTC+7, không DST).
+  hẹn và hôm nay chưa chạy, tạo 1 đợt đặt nhóm đứng tên `owner`. Giờ tính theo giờ
+  Việt Nam (UTC+7, không DST).
   """
   import Ecto.Query, warn: false
   require Logger
 
   alias FoodStreet.Repo
   alias FoodStreet.Scheduling.{DailyOrderSchedule, JobRun}
-  alias FoodStreet.{Accounts, Ordering, Panchat}
+  alias FoodStreet.{Accounts, Ordering}
 
   # Việt Nam: UTC+7 cố định, không có DST → không cần tzdata.
   @vn_offset_seconds 7 * 3600
@@ -87,24 +87,15 @@ defmodule FoodStreet.Scheduling do
   defp maybe_create(schedule, now_utc) do
     owner = schedule.owner_id && Accounts.get_user(schedule.owner_id)
 
-    cond do
-      is_nil(owner) or not Accounts.admin?(owner) ->
-        Logger.warning(
-          "[Scheduling] Bỏ qua: chủ lịch không hợp lệ (owner_id=#{schedule.owner_id})"
-        )
-
-        {:ok, :skipped, :owner_invalid}
-
-      is_nil(Panchat.bot_token()) ->
-        Logger.warning("[Scheduling] Bỏ qua: chưa cấu hình PANCHAT_BOT_TOKEN")
-        {:ok, :skipped, :bot_token_missing}
-
-      true ->
-        create_and_notify(schedule, owner, now_utc)
+    if is_nil(owner) or not Accounts.admin?(owner) do
+      Logger.warning("[Scheduling] Bỏ qua: chủ lịch không hợp lệ (owner_id=#{schedule.owner_id})")
+      {:ok, :skipped, :owner_invalid}
+    else
+      create_group_order(schedule, owner, now_utc)
     end
   end
 
-  defp create_and_notify(schedule, owner, now_utc) do
+  defp create_group_order(schedule, owner, now_utc) do
     {vn_date, _} = vn_now(now_utc)
 
     attrs = %{
@@ -118,28 +109,13 @@ defmodule FoodStreet.Scheduling do
 
     case Ordering.create_group_order(attrs, owner) do
       {:ok, go} ->
-        # Đánh dấu đã chạy NGAY sau khi tạo thành công (chống tạo trùng dù Panchat lỗi).
+        # Đánh dấu đã chạy NGAY sau khi tạo thành công (chống tạo trùng).
         schedule |> DailyOrderSchedule.ran_changeset(vn_date) |> Repo.update!()
-        send_invite(go)
         {:ok, :created, go}
 
       {:error, reason} = err ->
         Logger.error("[Scheduling] Tạo đợt tự động thất bại: #{inspect(reason)}")
         err
-    end
-  end
-
-  defp send_invite(go) do
-    case Panchat.send_breakfast_invite(go) do
-      {:ok, _} ->
-        :ok
-
-      {:error, reason} ->
-        Logger.warning(
-          "[Scheduling] Không gửi được lời mời Panchat cho đợt #{go.id}: #{inspect(reason)}"
-        )
-
-        :ok
     end
   end
 

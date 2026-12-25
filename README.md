@@ -75,7 +75,7 @@ Phoenix. Với Docker Compose, thêm chúng vào `.env` trên VPS.
 
 ### Thông báo Chrome qua Firebase
 
-Food Street gửi thêm thông báo Chrome cho các luồng đang gửi Panchat. Chỉ
+Food Street gửi thông báo Chrome cho các sự kiện dưới đây. Chỉ
 tài khoản đang hoạt động và đã bật thông báo trên trình duyệt mới nhận.
 Thông báo cũ không được gửi lại. Tính năng dùng cùng một Firebase project
 cho cả hai bên.
@@ -87,15 +87,15 @@ cho cả hai bên.
 | Yêu cầu thanh toán của nhà bán | Admin |
 | Chia tiền mua ngoài | Người có giao dịch chia tiền |
 
-Bấm thông báo để mở đợt đặt món, quỹ cá nhân hoặc trang quản lý đợt. Tin của
-nhà bán không trỏ sang Panchat vì có thể Chrome nhận tin trước khi Panchat gửi được.
+Bấm thông báo để mở đợt đặt món, quỹ cá nhân hoặc trang quản lý đợt.
 Thông báo Chrome không hiện số tiền, danh sách người hay nội dung tin nhà bán.
 Đóng tab vẫn nhận thông báo. Đăng xuất hoặc đổi tài khoản sẽ tắt thông báo
 của tài khoản cũ trên trình duyệt đó. Tài khoản mới có thể tự bật lại.
 Các tin theo lịch vẫn tuân theo cấu hình scheduler hiện tại.
-Firebase được thử trước. Nếu Firebase chậm, Panchat vẫn gửi sau tối đa 1,5
-giây chờ. Lỗi Panchat không chặn Chrome, và việc chạy lại webhook hoặc job
-báo số dư không gửi lại cùng thông báo Chrome.
+Chạy lại webhook hoặc job báo số dư không gửi lại cùng thông báo.
+
+Muốn báo vào nhóm chat thì admin bấm nút **Copy** rồi tự dán: lời mời và tin chốt
+ở trang đợt đặt món, tin chia tiền ở tab Mua ngoài, tin số dư ở tab Quỹ.
 
 | Nơi cấu hình | Biến môi trường | Giá trị |
 |---|---|---|
@@ -191,7 +191,7 @@ Base URL: `http://localhost:4003/api`
 - `GET /orders?date=&status=`
 - `POST /orders/:id/confirm` · `POST /orders/confirm_date` (chốt cả ngày)
 - Đợt đặt nhóm: `GET|POST|PUT|DELETE /group_orders` · `POST /group_orders/:id/close`
-  (khi tạo đợt chọn `runner_count` → lúc chốt tự bốc ngẫu nhiên người đi lấy đồ + mention Panchat)
+  (khi tạo đợt chọn `runner_count` → lúc chốt tự bốc ngẫu nhiên người đi lấy đồ)
 - `GET /stats?date=` · `GET /stats/revenue?from=&to=`
 - `GET /fund/transactions` · `POST /fund/deposit` · `POST /fund/adjust`
   (nạp tiền tự **trừ hết nợ lãi trước**, phần còn lại mới vào số dư)

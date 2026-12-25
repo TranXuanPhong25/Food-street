@@ -1,6 +1,5 @@
 defmodule FoodStreet.PancakeInboundTest do
-  # async: false — relay dùng token bot đọc từ Application env; test "no bot token"
-  # tạm xoá env đó (toàn cục) nên module chạy tuần tự để tránh đua.
+  # async: false — bật thông báo Chrome qua Application env (toàn cục).
   use FoodStreet.DataCase, async: false
 
   alias FoodStreet.{
@@ -9,9 +8,14 @@ defmodule FoodStreet.PancakeInboundTest do
     PancakeWebhookEvent,
     Catalog,
     Accounts,
-    Settings,
     Ordering
   }
+
+  setup do
+    # Bật thông báo Chrome nhưng chưa ai đăng ký nên không gọi Firebase.
+    Application.put_env(:food_street, :firebase_push, "{}")
+    on_exit(fn -> Application.delete_env(:food_street, :firebase_push) end)
+  end
 
   # ---- helpers ----
 
@@ -32,7 +36,7 @@ defmodule FoodStreet.PancakeInboundTest do
     cat
   end
 
-  defp make_admin_with_token(username, token) do
+  defp make_admin(username) do
     {:ok, admin} =
       Accounts.create_user(%{
         name: "Admin #{username}",
@@ -42,23 +46,7 @@ defmodule FoodStreet.PancakeInboundTest do
         role: "admin"
       })
 
-    {:ok, _} = Settings.put_panchat_token(admin.id, token)
     admin
-  end
-
-  defp stub_panchat! do
-    test_pid = self()
-
-    Req.Test.stub(FoodStreet.Panchat, fn conn ->
-      {:ok, raw, conn} = Plug.Conn.read_body(conn)
-
-      send(
-        test_pid,
-        {:panchat, Plug.Conn.get_req_header(conn, "authorization"), Jason.decode!(raw)}
-      )
-
-      Req.Test.json(conn, %{"success" => true})
-    end)
   end
 
   # Stub Gemini trả về envelope generateContent với `map` (intent/items) là JSON.
@@ -70,30 +58,18 @@ defmodule FoodStreet.PancakeInboundTest do
     end)
   end
 
-  # Mặc định OTHER → giữ hành vi relay nguyên văn (cho các test không kiểm phân loại).
+  # Mặc định OTHER → báo chung có phản hồi.
   defp stub_gemini_other!, do: stub_gemini!(%{"intent" => "OTHER", "items" => []})
 
-  # Gemini trả 5xx → classify {:error, _} → fallback relay + note lỗi.
-  defp stub_gemini_error! do
-    Req.Test.stub(FoodStreet.Gemini, fn conn ->
-      conn |> Plug.Conn.put_status(500) |> Req.Test.json(%{"error" => "boom"})
-    end)
-  end
-
-  defp make_user(username, attrs \\ %{}) do
+  defp make_user(username) do
     {:ok, u} =
-      Accounts.create_user(
-        Map.merge(
-          %{
-            name: username,
-            username: username,
-            email: "#{username}@example.com",
-            password: "password123",
-            role: "user"
-          },
-          attrs
-        )
-      )
+      Accounts.create_user(%{
+        name: username,
+        username: username,
+        email: "#{username}@example.com",
+        password: "password123",
+        role: "user"
+      })
 
     u
   end
@@ -146,66 +122,42 @@ defmodule FoodStreet.PancakeInboundTest do
     }
   end
 
-  # ---- relay_text ----
-
-  describe "relay_text/2" do
-    test "gồm tên danh mục + nội dung nhà bán + nhắc đổi đơn" do
-      cat = make_category()
-      text = PancakeInbound.relay_text(cat, %{text: "hết xôi"})
-
-      assert text =~ ~s(Nhà bán hàng "Ăn sáng")
-      assert text =~ "hết xôi"
-      refute text =~ "đặt lại đơn"
-    end
-  end
-
-  # ---- handle_messaging ----
-
-  describe "handle_messaging/1 — relay tin nhà bán" do
-    test "tin INBOX từ nhà bán → relay Panchat bằng token BOT (không cần admin token)" do
+  describe "handle_messaging/1 — báo tin nhà bán" do
+    test "dedup: cùng message_id chỉ báo 1 lần" do
       make_category()
-      stub_panchat!()
       stub_gemini_other!()
 
-      bot = Application.get_env(:food_street, :panchat_bot_token)
-
-      assert {:ok, :relayed} = PancakeInbound.handle_messaging(inbox_payload())
-      assert_received {:panchat, auth, body}
-      assert auth == ["Bearer #{bot}"]
-      # nội dung relay có tên danh mục
-      assert inspect(body) =~ "Ăn sáng"
-    end
-
-    test "dedup: cùng message_id chỉ relay 1 lần" do
-      make_category()
-      stub_panchat!()
-      stub_gemini_other!()
-
-      assert {:ok, :relayed} = PancakeInbound.handle_messaging(inbox_payload())
+      assert {:ok, :notified} = PancakeInbound.handle_messaging(inbox_payload())
       assert {:skip, :duplicate} = PancakeInbound.handle_messaging(inbox_payload())
     end
 
-    test "ưu tiên original_message thay vì message" do
+    test "ưu tiên original_message thay vì message khi phân loại" do
       make_category()
-      stub_panchat!()
-      stub_gemini_other!()
+      test_pid = self()
+
+      Req.Test.stub(FoodStreet.Gemini, fn conn ->
+        {:ok, raw, conn} = Plug.Conn.read_body(conn)
+        send(test_pid, {:gemini_req, raw})
+        Req.Test.json(conn, %{"candidates" => []})
+      end)
 
       payload =
         inbox_payload(%{
           message: %{"message" => "bản rút gọn", "original_message" => "nội dung gốc đầy đủ"}
         })
 
-      assert {:ok, :relayed} = PancakeInbound.handle_messaging(payload)
-      assert_received {:panchat, _auth, body}
-      assert inspect(body) =~ "nội dung gốc đầy đủ"
-      refute inspect(body) =~ "bản rút gọn"
+      # Gemini trả response lạ vẫn báo chung, không mất tin.
+      assert {:ok, :notified} = PancakeInbound.handle_messaging(payload)
+      assert_received {:gemini_req, raw}
+      assert raw =~ "nội dung gốc đầy đủ"
+      refute raw =~ "bản rút gọn"
     end
   end
 
   describe "handle_messaging/1 — bỏ qua" do
     test "tin của chính page (outbound của ta) → :own_message" do
       make_category()
-      make_admin_with_token("admina", "tok")
+      make_admin("admina")
 
       payload = inbox_payload(%{message: %{"from" => %{"id" => "p1"}}})
       assert {:skip, :own_message} = PancakeInbound.handle_messaging(payload)
@@ -219,7 +171,7 @@ defmodule FoodStreet.PancakeInboundTest do
 
     test "conversation không map được danh mục → :no_category" do
       make_category(%{pancake_conversation_id: "khac"})
-      make_admin_with_token("admina", "tok")
+      make_admin("admina")
 
       assert {:skip, :no_category} = PancakeInbound.handle_messaging(inbox_payload())
     end
@@ -236,144 +188,14 @@ defmodule FoodStreet.PancakeInboundTest do
     end
   end
 
-  describe "handle_messaging/1 — lỗi" do
-    test "chưa cấu hình bot token → :no_bot_token (không đánh dấu đã xử lý)" do
-      make_category()
-
-      prev = Application.get_env(:food_street, :panchat_bot_token)
-      Application.delete_env(:food_street, :panchat_bot_token)
-      on_exit(fn -> Application.put_env(:food_street, :panchat_bot_token, prev) end)
-
-      assert {:error, :no_bot_token} = PancakeInbound.handle_messaging(inbox_payload())
-
-      # chưa đánh dấu → sau khi cấu hình bot token vẫn relay lại được (không mất tin)
-      Application.put_env(:food_street, :panchat_bot_token, prev)
-      stub_panchat!()
-      stub_gemini_other!()
-      assert {:ok, :relayed} = PancakeInbound.handle_messaging(inbox_payload())
-    end
-  end
-
-  describe "handle_messaging/1 — phân loại Gemini → hành động" do
-    test "OUT_OF_STOCK: ping người đã đặt món hết, mention thật khi có UUID" do
-      cat = make_category()
-      admin = make_admin_with_token("admina", "tok")
-      stub_panchat!()
-
-      {go, mi} = open_group_with_item(cat, admin, "Xôi")
-      eater = make_user("annie", %{panchat_user_id: "33333333-3333-3333-3333-333333333333"})
-      order_item(eater, go, mi)
-
-      stub_gemini!(%{"intent" => "OUT_OF_STOCK", "items" => ["Xôi"]})
-
-      assert {:ok, :relayed} = PancakeInbound.handle_messaging(inbox_payload())
-      assert_received {:panchat, _auth, body}
-      assert inspect(body) =~ "hết Xôi rồi"
-      assert inspect(body) =~ "đổi lại giúp mình"
-      assert inspect(body) =~ "@annie"
-      assert inspect(body) =~ "33333333-3333-3333-3333-333333333333"
-    end
-
-    test "OUT_OF_STOCK nhưng không ai đặt món đó → relay nguyên văn" do
-      cat = make_category()
-      admin = make_admin_with_token("admina", "tok")
-      stub_panchat!()
-
-      {go, mi} = open_group_with_item(cat, admin, "Xôi")
-      order_item(make_user("annie"), go, mi)
-
-      # Gemini báo hết "Phở" — không ai đặt món này.
-      stub_gemini!(%{"intent" => "OUT_OF_STOCK", "items" => ["Phở"]})
-
-      assert {:ok, :relayed} = PancakeInbound.handle_messaging(inbox_payload())
-      assert_received {:panchat, _auth, body}
-      assert inspect(body) =~ "phản hồi"
-      refute inspect(body) =~ "đổi lại giúp mình"
-    end
-
-    test "READY_FOR_PICKUP: ping đúng nhóm runners đã lưu" do
-      cat = make_category()
-      admin = make_admin_with_token("admina", "tok")
-      stub_panchat!()
-
-      {go, _mi} = open_group_with_item(cat, admin, "Xôi")
-      runner = make_user("runna", %{panchat_user_id: "44444444-4444-4444-4444-444444444444"})
-      {:ok, _} = Ordering.set_runners(go, [runner])
-
-      stub_gemini!(%{"intent" => "READY_FOR_PICKUP", "items" => []})
-
-      assert {:ok, :relayed} = PancakeInbound.handle_messaging(inbox_payload())
-      assert_received {:panchat, _auth, body}
-      assert inspect(body) =~ "Người bán đã ship rồi"
-      assert inspect(body) =~ "đi lấy đồ giúp mọi người"
-      assert inspect(body) =~ "@runna"
-      assert inspect(body) =~ "44444444-4444-4444-4444-444444444444"
-    end
-
-    test "READY_FOR_PICKUP nhưng chưa bốc runners → relay nguyên văn" do
-      cat = make_category()
-      admin = make_admin_with_token("admina", "tok")
-      stub_panchat!()
-      open_group_with_item(cat, admin, "Xôi")
-
-      stub_gemini!(%{"intent" => "READY_FOR_PICKUP", "items" => []})
-
-      assert {:ok, :relayed} = PancakeInbound.handle_messaging(inbox_payload())
-      assert_received {:panchat, _auth, body}
-      assert inspect(body) =~ "phản hồi"
-      refute inspect(body) =~ "Người bán đã ship rồi"
-    end
-
-    test "PAYMENT: relay nội dung + nhắc admin chuyển khoản, KHÔNG tag @all" do
-      make_category()
-      make_admin_with_token("admina", "tok")
-      stub_panchat!()
-
-      stub_gemini!(%{"intent" => "PAYMENT", "items" => []})
-
-      assert {:ok, :relayed} = PancakeInbound.handle_messaging(inbox_payload())
-      assert_received {:panchat, _auth, body}
-      assert inspect(body) =~ "báo thanh toán"
-      assert inspect(body) =~ "chuyển khoản"
-      refute inspect(body) =~ "@all"
-    end
-
-    test "Gemini lỗi → relay nguyên văn kèm dòng báo phân loại lỗi" do
-      make_category()
-      make_admin_with_token("admina", "tok")
-      stub_panchat!()
-
-      stub_gemini_error!()
-
-      assert {:ok, :relayed} = PancakeInbound.handle_messaging(inbox_payload())
-      assert_received {:panchat, _auth, body}
-      assert inspect(body) =~ "phản hồi"
-      assert inspect(body) =~ "Gemini phân loại lỗi"
-    end
-
-    test "OTHER: relay nguyên văn, KHÔNG kèm dòng báo lỗi" do
-      make_category()
-      make_admin_with_token("admina", "tok")
-      stub_panchat!()
-
-      stub_gemini_other!()
-
-      assert {:ok, :relayed} = PancakeInbound.handle_messaging(inbox_payload())
-      assert_received {:panchat, _auth, body}
-      assert inspect(body) =~ "phản hồi"
-      refute inspect(body) =~ "Gemini phân loại lỗi"
-    end
-  end
-
   describe "enqueue_messaging/2 — debounce context" do
-    test "gom các tin liên tiếp rồi chỉ gọi Gemini và cảnh báo hết món một lần" do
+    test "gom các tin liên tiếp rồi chỉ gọi Gemini một lần" do
       Req.Test.set_req_test_to_shared()
       cat = make_category()
-      admin = make_admin_with_token("admina", "tok")
+      admin = make_admin("admina")
       {go, mi} = open_group_with_item(cat, admin, "Xôi")
-      eater = make_user("annie", %{panchat_user_id: "33333333-3333-3333-3333-333333333333"})
+      eater = make_user("annie")
       order_item(eater, go, mi)
-      stub_panchat!()
 
       test_pid = self()
 
@@ -427,10 +249,7 @@ defmodule FoodStreet.PancakeInboundTest do
       assert prompt =~ "1. hết"
       assert prompt =~ "2. xôi nhé"
 
-      assert_receive {:panchat, _auth, panchat_body}, 200
-      assert inspect(panchat_body) =~ "hết Xôi rồi"
       refute_receive {:gemini_req, _}, 30
-      refute_receive {:panchat, _auth, _body}, 30
       assert_processed(["msg-1", "msg-2"])
     end
   end

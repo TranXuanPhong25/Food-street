@@ -44,10 +44,9 @@ defmodule FoodStreetWeb.PancakeWebhookControllerTest do
       })
     end)
 
-    Req.Test.stub(FoodStreet.Panchat, fn req_conn ->
-      send(test_pid, :panchat_called)
-      Req.Test.json(req_conn, %{"success" => true})
-    end)
+    # Bật thông báo Chrome nhưng chưa ai đăng ký nên không gọi Firebase.
+    Application.put_env(:food_street, :firebase_push, "{}")
+    on_exit(fn -> Application.delete_env(:food_street, :firebase_push) end)
 
     payload = %{
       "event_type" => "messaging",
@@ -68,7 +67,6 @@ defmodule FoodStreetWeb.PancakeWebhookControllerTest do
 
     refute_receive :gemini_called, 50
     assert_receive :gemini_called, 500
-    assert_receive :panchat_called, 500
     assert_processed("msg-webhook")
   end
 

@@ -14,8 +14,6 @@ export interface User {
   /** Nợ lãi trên số dư âm (issue #12) — tách khỏi balance; nạp tiền trừ khoản này trước. */
   interest_debt?: string;
   active: boolean;
-  /** UUID user Panchat — để mention thật (@Tên) khi báo số dư. */
-  panchat_user_id?: string | null;
   inserted_at?: string;
 }
 
@@ -111,6 +109,8 @@ export interface GroupOrder {
   /** Thời điểm admin tick tay "đã thanh toán người bán" — null = chưa trả (issue #10). */
   seller_paid_at?: string | null;
   runner_count?: number;
+  /** Người đã bốc đi lấy đồ — chỉ có ở API chi tiết đợt của admin. */
+  runners?: { id: string; name: string }[];
   category_id?: string | null;
   category?: Category | null;
   orders?: Order[];
@@ -244,11 +244,6 @@ export interface Paginated<T> {
   total_pages: number;
 }
 
-export interface PanchatSettings {
-  panchat_configured: boolean;
-  panchat_token_preview: string;
-}
-
 export interface OrderSchedule {
   id: string | null;
   enabled: boolean;
@@ -261,7 +256,6 @@ export interface OrderSchedule {
   deadline_time: string | null;
   runner_count: number;
   last_run_on: string | null;
-  panchat_ready: boolean;
 }
 
 export interface OrderSchedulePayload {
@@ -516,18 +510,14 @@ export const api = {
           group_order: GroupOrder;
           runners: { id: string; name: string }[];
         };
-        panchat: { sent: boolean; error?: string };
-        runners_panchat: { sent?: boolean; skipped?: boolean; error?: string };
       }>(`/admin/group_orders/${id}/close`, { method: "POST" }),
     reopenGroupOrder: (id: string) =>
       request<{
         data: { refunded: number; group_order: GroupOrder };
-        panchat: { sent: boolean; error?: string };
       }>(`/admin/group_orders/${id}/reopen`, { method: "POST" }),
     cancelGroupOrder: (id: string) =>
       request<{
         data: { refunded: number; group_order: GroupOrder };
-        panchat: { sent: boolean; error?: string };
       }>(`/admin/group_orders/${id}/cancel`, { method: "POST" }),
     sendGroupOrderToSeller: (id: string) =>
       request<{ data: { sent: boolean; error?: string } }>(
@@ -580,15 +570,6 @@ export const api = {
         "/admin/interest/run",
         { method: "POST" }
       ),
-
-    // Cấu hình Panchat token
-    getPanchatSettings: () =>
-      request<{ data: PanchatSettings }>("/admin/settings/panchat"),
-    savePanchatToken: (panchat_token: string) =>
-      request<{ data: PanchatSettings }>("/admin/settings/panchat", {
-        method: "PUT",
-        body: JSON.stringify({ panchat_token }),
-      }),
 
     // Lịch hẹn tự động mở đợt đặt món hằng ngày (dùng chung)
     getOrderSchedule: () =>

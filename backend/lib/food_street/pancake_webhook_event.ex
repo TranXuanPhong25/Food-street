@@ -1,5 +1,5 @@
 defmodule FoodStreet.PancakeWebhookEvent do
-  @moduledoc "Mốc đã xử lý 1 tin webhook Pancake (theo `message_id`) — chống relay trùng."
+  @moduledoc "Mốc đã xử lý 1 tin webhook Pancake (theo `message_id`) — chống báo trùng."
   use Ecto.Schema
   import Ecto.Changeset
 

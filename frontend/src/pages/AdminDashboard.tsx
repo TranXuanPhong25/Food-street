@@ -13,7 +13,6 @@ import {
   type MenuItem,
   type Order,
   type OrderSchedule,
-  type PanchatSettings,
   type PeriodStats,
   type Stats,
   type User,
@@ -29,8 +28,9 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Header, Modal, Money, Spinner, StatusBadge } from "../components";
+import { CopyButton, Header, Modal, Money, Spinner, StatusBadge } from "../components";
 import { useTabParam } from "../hooks";
+import { balanceReportText, closedText, externalPurchaseText, inviteText } from "../messages";
 import { FoodThumb, lineKey, parseKey } from "../menu";
 
 type Tab =
@@ -42,8 +42,7 @@ type Tab =
   | "groups"
   | "fund"
   | "external"
-  | "schedule"
-  | "settings";
+  | "schedule";
 
 const ADMIN_TABS: [Tab, string][] = [
   ["stats", "📊 Tổng quan"],
@@ -55,7 +54,6 @@ const ADMIN_TABS: [Tab, string][] = [
   ["fund", "💰 Quỹ"],
   ["external", "🍜 Mua ngoài"],
   ["schedule", "📅 Lịch hẹn"],
-  ["settings", "⚙️ Cài đặt"],
 ];
 const ADMIN_TAB_KEYS = ADMIN_TABS.map(([key]) => key);
 
@@ -67,7 +65,7 @@ export default function AdminDashboard() {
   return (
     <>
       <Header subtitle="Khu vực quản trị" />
-      {/* Sidebar 10 mục + container rộng cho bảng biểu đỡ chật */}
+      {/* Sidebar 9 mục + container rộng cho bảng biểu đỡ chật */}
       <div className="container wide">
         <div className="dash-layout">
           <aside className="side-nav">
@@ -91,7 +89,6 @@ export default function AdminDashboard() {
             {tab === "fund" && <FundTab />}
             {tab === "external" && <ExternalPurchaseTab />}
             {tab === "schedule" && <ScheduleTab />}
-            {tab === "settings" && <SettingsTab />}
           </main>
         </div>
       </div>
@@ -880,7 +877,7 @@ function GroupModal({
           />
           <div className="small muted mt">
             Khi bấm “Chốt đợt”, hệ thống tự bốc đúng số người này từ danh sách người đã
-            đặt và mention họ trên Panchat. Để 0 nếu không cần.
+            đặt. Để 0 nếu không cần.
           </div>
         </div>
         <div className="row" style={{ justifyContent: "flex-end" }}>
@@ -945,8 +942,7 @@ function GroupDetail({ id, onBack }: { id: string; onBack: () => void }) {
       return;
     try {
       const r = await api.admin.reopenGroupOrder(id);
-      const note = r.panchat?.sent ? " Đã báo tin vào Panchat." : " (Không gửi được tin Panchat.)";
-      setMsg(`Đã mở lại đợt, hoàn quỹ ${r.data.refunded} đơn.${note}`);
+      setMsg(`Đã mở lại đợt, hoàn quỹ ${r.data.refunded} đơn.`);
       load();
     } catch (e: any) {
       setMsg(e.message);
@@ -963,8 +959,7 @@ function GroupDetail({ id, onBack }: { id: string; onBack: () => void }) {
       return;
     try {
       const r = await api.admin.cancelGroupOrder(id);
-      const note = r.panchat?.sent ? " Đã báo tin vào Panchat." : " (Không gửi được tin Panchat.)";
-      setMsg(`Đã huỷ đợt, hoàn quỹ ${r.data.refunded} đơn.${note}`);
+      setMsg(`Đã huỷ đợt, hoàn quỹ ${r.data.refunded} đơn.`);
       load();
     } catch (e: any) {
       setMsg(e.message);
@@ -1016,13 +1011,27 @@ function GroupDetail({ id, onBack }: { id: string; onBack: () => void }) {
               </div>
             )}
           </div>
-          <div className="row">
+          <div className="row wrap">
+            {open && (
+              <CopyButton
+                text={inviteText(group)}
+                label="📋 Copy lời mời"
+                title="Copy lời mời đặt món để gửi vào nhóm"
+              />
+            )}
+            {group.status === "closed" && (
+              <CopyButton
+                text={closedText(group)}
+                label="📋 Copy tin chốt"
+                title="Copy tổng tiền và người đi lấy đồ để gửi vào nhóm"
+              />
+            )}
             <button
               className="secondary"
               onClick={() => setExportOpen(true)}
               disabled={orders.length === 0}
             >
-              📋 Xuất đơn
+              🧾 Xuất đơn
             </button>
             <button
               className="secondary"
@@ -1366,18 +1375,6 @@ function buildOrderExport(group: GroupOrder): { display: string; copy: string } 
 
 function ExportModal({ group, onClose }: { group: GroupOrder; onClose: () => void }) {
   const { display, copy: copyText } = buildOrderExport(group);
-  const [copied, setCopied] = useState(false);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(copyText);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Trình duyệt chặn clipboard (vd không phải HTTPS) → người dùng tự bôi đen copy.
-      setCopied(false);
-    }
-  };
 
   return (
     <Modal title="Xuất đơn gửi người bán" onClose={onClose}>
@@ -1395,7 +1392,7 @@ function ExportModal({ group, onClose }: { group: GroupOrder; onClose: () => voi
         <button className="secondary" onClick={onClose}>
           Đóng
         </button>
-        <button onClick={copy}>{copied ? "✓ Đã copy" : "Copy nội dung"}</button>
+        <CopyButton text={copyText} label="Copy nội dung" className="" />
       </div>
     </Modal>
   );
@@ -2028,7 +2025,6 @@ const emptyUser = {
   password: "",
   role: "user" as const,
   active: true,
-  panchat_user_id: "",
 };
 
 function UsersTab() {
@@ -2227,14 +2223,6 @@ function UserModal({
             </select>
           </div>
         </div>
-        <div className="field">
-          <label>Panchat user ID (tùy chọn)</label>
-          <input
-            value={form.panchat_user_id || ""}
-            onChange={(e) => setForm({ ...form, panchat_user_id: e.target.value })}
-            placeholder="UUID Panchat để mention @Tên khi nợ quá 50k"
-          />
-        </div>
         <div className="row" style={{ justifyContent: "flex-end" }}>
           <button type="button" className="secondary" onClick={onClose}>
             Hủy
@@ -2389,7 +2377,16 @@ function FundTab() {
       </div>
 
       <div className="card">
-        <h2>Số dư theo người dùng</h2>
+        <div className="row between wrap" style={{ marginBottom: 12 }}>
+          <h2 style={{ margin: 0 }}>Số dư theo người dùng</h2>
+          <CopyButton
+            text={balanceReportText(users)}
+            label="📋 Copy báo quỹ"
+            className="secondary small"
+            disabled={loadingUsers}
+            title="Copy số dư mọi người để gửi vào nhóm"
+          />
+        </div>
         {loadingUsers && <Spinner />}
         <table>
           <thead>
@@ -2632,92 +2629,7 @@ function FundModal({
   );
 }
 
-// ---------- Cài đặt ----------
-function SettingsTab() {
-  const [settings, setSettings] = useState<PanchatSettings | null>(null);
-  const [token, setToken] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ type: "ok" | "error"; text: string } | null>(
-    null
-  );
-
-  const load = () => {
-    api.admin
-      .getPanchatSettings()
-      .then((r) => setSettings(r.data))
-      .catch((e) => setMsg({ type: "error", text: e.message || "Lỗi tải" }));
-  };
-  useEffect(load, []);
-
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMsg(null);
-    setBusy(true);
-    try {
-      const r = await api.admin.savePanchatToken(token);
-      setSettings(r.data);
-      setToken("");
-      setMsg({ type: "ok", text: "Đã lưu Panchat token." });
-    } catch (err: any) {
-      setMsg({ type: "error", text: err.message || "Lưu thất bại" });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="grid">
-      <div className="card">
-        <h2>Panchat</h2>
-        <p className="small muted">
-          Mọi thông báo giờ đều gửi bằng <strong>tài khoản bot</strong> (biến môi
-          trường <code>PANCHAT_BOT_TOKEN</code>) vào channel (workspace 4 / channel
-          11813); tin do admin bấm chỉ ký tên admin ở cuối. Token riêng của bạn{" "}
-          <strong>không còn được dùng để gửi tin</strong> — không cần nhập vẫn tạo
-          được đợt đặt nhóm.
-        </p>
-
-        {settings && (
-          <p className="small">
-            Trạng thái:{" "}
-            {settings.panchat_configured ? (
-              <span className="badge admin">
-                Đã cấu hình ({settings.panchat_token_preview})
-              </span>
-            ) : (
-              <span className="badge">Chưa cấu hình</span>
-            )}
-          </p>
-        )}
-
-        {msg && (
-          <div className={`alert ${msg.type === "ok" ? "" : "error"}`}>
-            {msg.text}
-          </div>
-        )}
-
-        <form onSubmit={save}>
-          <div className="field">
-            <label>Panchat token</label>
-            <input
-              type="password"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder="Dán token Panchat vào đây…"
-              autoComplete="off"
-            />
-          </div>
-          <div className="row" style={{ justifyContent: "flex-end" }}>
-            <button type="submit" disabled={busy || token.trim() === ""}>
-              {busy ? "Đang lưu…" : "Lưu token"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
+// ---------- Mua ngoài ----------
 function ExternalPurchaseTab() {
   const [users, setUsers] = useState<User[]>([]);
   const [purchases, setPurchases] = useState<ExternalPurchase[]>([]);
@@ -2781,7 +2693,7 @@ function ExternalPurchaseTab() {
           amount: String(Number(amounts[id]) || 0),
         })),
       });
-      setMsg({ type: "ok", text: "Đã lưu khoản mua ngoài." });
+      setMsg({ type: "ok", text: "Đã lưu. Bấm Copy ở khoản vừa thêm bên dưới để gửi vào nhóm." });
       setDescription("");
       setTotal("");
       setChecked({});
@@ -2930,7 +2842,14 @@ function ExternalPurchaseTab() {
                 {p.eaters.map((e) => `${e.name} (${formatVND(e.amount)})`).join(", ")}
               </div>
             </div>
-            <Money value={p.total_amount} />
+            <div className="row" style={{ flex: "none" }}>
+              <Money value={p.total_amount} />
+              <CopyButton
+                text={externalPurchaseText(p)}
+                className="secondary small"
+                title="Copy tin chia tiền để gửi vào nhóm"
+              />
+            </div>
           </div>
         ))}
       </div>
@@ -3041,17 +2960,10 @@ function ScheduleTab() {
         <h2>📅 Lịch hẹn mở đợt tự động</h2>
         <p className="small muted">
           Hệ thống tự mở đợt đặt món vào giờ đã hẹn theo các ngày trong tuần, kèm
-          giờ chốt đơn, rồi gửi lời mời Panchat bằng token của{" "}
-          <strong>admin đứng tên</strong>. Chỉ 1 lịch dùng chung. Admin đứng tên{" "}
-          <strong>phải có Panchat token</strong> thì mới bật được.
+          giờ chốt đơn. Chỉ 1 lịch dùng chung. Muốn nhắc nhóm thì mở đợt ở tab Đơn
+          nhóm rồi bấm <strong>Copy lời mời</strong>.
         </p>
 
-        {schedule && form.enabled && !schedule.panchat_ready && (
-          <div className="alert error">
-            Admin đứng tên hiện chưa cấu hình Panchat token — lịch sẽ không chạy tới
-            khi có token.
-          </div>
-        )}
         {schedule?.last_run_on && (
           <p className="small muted">Lần chạy gần nhất: {schedule.last_run_on}</p>
         )}
@@ -3187,8 +3099,7 @@ function ScheduleTab() {
             />
             <div className="small muted mt">
               Đợt mở tự động sẽ mang số này; khi bấm “Chốt đợt” hệ thống tự bốc đúng
-              số người từ danh sách đã đặt và mention họ trên Panchat. Để 0 nếu không
-              cần.
+              số người từ danh sách đã đặt. Để 0 nếu không cần.
             </div>
           </div>
 
